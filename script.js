@@ -1,42 +1,35 @@
 // CPCA Calculator Main Frontend Script
 
 let activeTab = 'auto'; // 'auto' or 'manual'
+let activeSubTab = 'adi'; // 'adi' or 'predict'
 let lastAutoResult = null;
 let lastWizardResult = null;
 let jsmeApplet = null;
 
 document.addEventListener('DOMContentLoaded', () => {
-    // 1. Populate Sample Select dropdown
-    populateSamples();
-    
-    // 2. Initial state: run wizard calculation once to display default result
+    // 1. Initial state: run wizard calculation once to display default result
     runWizardCalculation();
     
-    // 3. Bind enter key on smilesInput
+    // 3. Bind enter key on input fields
+    const adiSearchInput = document.getElementById('adiSearchInput');
+    if (adiSearchInput) {
+        adiSearchInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                runAdiLookup();
+            }
+        });
+    }
+    
     const smilesInput = document.getElementById('smilesInput');
     if (smilesInput) {
         smilesInput.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') {
-                runAutoCalculation();
+                runPredictCPCA();
             }
         });
     }
 });
 
-/**
- * Populates sample dropdown from data.js
- */
-function populateSamples() {
-    const select = document.getElementById('sampleSelect');
-    if (!select || !window.nitrosamineSamples) return;
-    
-    window.nitrosamineSamples.forEach((sample, index) => {
-        const option = document.createElement('option');
-        option.value = index;
-        option.textContent = `${sample.name}`;
-        select.appendChild(option);
-    });
-}
 
 /**
  * Switches tabs between 'auto' and 'manual'
@@ -66,37 +59,51 @@ function switchTab(tab) {
 }
 
 /**
- * Loads selected sample SMILES into input and triggers calculation
+ * Switches sub-tabs inside Tab 1 (Auto Calculator)
  */
-function loadSample() {
-    const select = document.getElementById('sampleSelect');
-    const smilesInput = document.getElementById('smilesInput');
+function switchSubTab(subTab) {
+    activeSubTab = subTab;
     
-    if (!select || !smilesInput || !window.nitrosamineSamples) return;
+    const btnAdi = document.getElementById('subTabBtnAdi');
+    const btnPredict = document.getElementById('subTabBtnPredict');
     
-    const sampleIdx = select.value;
-    if (sampleIdx === "") return;
+    const contentAdi = document.getElementById('subTabContentAdi');
+    const contentPredict = document.getElementById('subTabContentPredict');
     
-    const sample = window.nitrosamineSamples[sampleIdx];
-    smilesInput.value = sample.smiles;
-    
-    runAutoCalculation();
+    if (subTab === 'adi') {
+        btnAdi.classList.add('active');
+        btnPredict.classList.remove('active');
+        contentAdi.classList.add('active');
+        contentPredict.classList.remove('active');
+    } else {
+        btnAdi.classList.remove('active');
+        btnPredict.classList.add('active');
+        contentAdi.classList.add('active');
+        contentPredict.classList.add('active');
+        
+        // Redraw canvas if structure exists when switching to predict tab
+        const smilesInput = document.getElementById('smilesInput');
+        if (smilesInput && smilesInput.value.trim()) {
+            redrawCanvas();
+        }
+    }
 }
 
+
 /**
- * Main auto calculation process
+ * 식약처 기준 설정 니트로사민류 조회
  */
-function runAutoCalculation() {
-    const smilesInput = document.getElementById('smilesInput');
+function runAdiLookup() {
+    const adiSearchInput = document.getElementById('adiSearchInput');
     const outputArea = document.getElementById('resultOutputArea');
     const placeholder = document.getElementById('canvasPlaceholder');
     const canvas = document.getElementById('smilesCanvas');
     
-    if (!smilesInput || !outputArea) return;
+    if (!adiSearchInput || !outputArea) return;
     
-    const inputVal = smilesInput.value.trim();
+    const inputVal = adiSearchInput.value.trim();
     if (!inputVal) {
-        alert("SMILES 화학식 또는 CAS 번호를 입력해 주세요.");
+        alert("CAS 번호, 발생성분명 또는 불순물명을 입력해 주세요.");
         return;
     }
     
@@ -109,14 +116,33 @@ function runAutoCalculation() {
         return;
     }
     
-    // Check if input is a SMILES or a Text Search Query
-    if (!isSmilesPattern(inputVal)) {
-        runTextSearchAnalysis(inputVal, outputArea, placeholder, canvas);
+    runTextSearchAnalysis(inputVal, outputArea, placeholder, canvas);
+}
+
+/**
+ * 신규 니트로사민류 예측 실행
+ */
+function runPredictCPCA() {
+    const smilesInput = document.getElementById('smilesInput');
+    const outputArea = document.getElementById('resultOutputArea');
+    const placeholder = document.getElementById('canvasPlaceholder');
+    const canvas = document.getElementById('smilesCanvas');
+    
+    if (!smilesInput || !outputArea) return;
+    
+    const smiles = smilesInput.value.trim();
+    if (!smiles) {
+        alert("SMILES 화학식을 입력해 주세요.");
+        return;
+    }
+    
+    // Validation: check if input is a valid smiles representation rather than a query
+    if (!isSmilesPattern(smiles)) {
+        alert("올바른 SMILES 화학식을 입력해 주세요. (예: CCN(CC)N=O)");
         return;
     }
     
     // SMILES Mode
-    const smiles = inputVal;
     const result = window.calculateCPCA(smiles);
     const mddVal = parseFloat(document.getElementById('mddInputAuto').value);
     lastAutoResult = {
@@ -136,6 +162,90 @@ function runAutoCalculation() {
     if (jsmeApplet && document.getElementById('jsmeContainer').style.display !== 'none') {
         jsmeApplet.readGenericMolecularInput(smiles);
     }
+    
+    // Background match checks for official database to guide risk compliance
+    checkPredictSMILESMatch(smiles, (match) => {
+        if (match) {
+            const warningContainer = document.createElement('div');
+            warningContainer.className = 'warning-alert-box';
+            warningContainer.style.marginBottom = '1.5rem';
+            warningContainer.innerHTML = `
+                <div class="alert-title" style="color: #b45309; display: flex; align-items: center; gap: 0.5rem; font-weight: 700;">
+                    <i class="fa-solid fa-triangle-exclamation"></i> 주의: 식약처 설정 기준 존재 물질
+                </div>
+                <div class="alert-body" style="font-size: 0.95rem; line-height: 1.5; margin-top: 0.5rem; color: #78350f;">
+                    이 물질은 식약처에서 섭취허용량 기준을 이미 설정하여 발표한 물질(<strong>${match.name}</strong>, AI: <strong>${match.ai} ng/day</strong>)과 일치하거나 매우 유사합니다.<br>
+                    따라서 CPCA 예측 결과보다 식약처가 공식 발표한 허용량 기준을 우선 준수해야 합니다.
+                    <button class="btn btn-secondary btn-sm" style="margin-top: 0.75rem; display: flex; align-items: center; gap: 0.4rem; font-size: 0.82rem;" onclick="window.selectAndAnalyzeItemByNo(${match.no}); switchSubTab('adi');">
+                        <i class="fa-solid fa-building-shield"></i> 식약처 설정 기준 데이터 보기
+                    </button>
+                </div>
+            `;
+            const dashboard = outputArea.querySelector('.res-dashboard');
+            if (dashboard) {
+                dashboard.insertBefore(warningContainer, dashboard.firstChild);
+            }
+        }
+    });
+}
+
+/**
+ * Background search API checks for prediction to lookup matching official records
+ */
+function checkPredictSMILESMatch(smiles, callback) {
+    // 1. Local Preset database direct matching
+    let localSample = window.nitrosamineSamples?.find(s => s.smiles === smiles);
+    if (localSample) {
+        let m = window.MFDS_ADI_DATABASE?.find(item => 
+            (item.cas && localSample.cas && item.cas === localSample.cas) ||
+            (item.name && item.name.toLowerCase() === localSample.name.toLowerCase())
+        );
+        if (m) {
+            callback(m);
+            return;
+        }
+    }
+
+    // 2. Query PubChem database for CAS/Name from SMILES representation
+    fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/chemical/smiles/${encodeURIComponent(smiles)}/synonyms/JSON`)
+        .then(res => {
+            if (!res.ok) throw new Error();
+            return res.json();
+        })
+        .then(data => {
+            const synonyms = data.InformationList?.Information?.[0]?.Synonym || [];
+            const casRegex = /^\d{2,7}-\d{2}-\d$/;
+            let foundCas = null;
+            
+            for (let syn of synonyms) {
+                if (casRegex.test(syn)) {
+                    foundCas = syn;
+                    break;
+                }
+            }
+            
+            let match = null;
+            if (foundCas && window.MFDS_ADI_DATABASE) {
+                match = window.MFDS_ADI_DATABASE.find(item => item.cas === foundCas);
+            }
+            
+            if (!match && window.MFDS_ADI_DATABASE) {
+                for (let syn of synonyms) {
+                    let m = window.MFDS_ADI_DATABASE.find(item => 
+                        item.name && item.name.toLowerCase() === syn.toLowerCase()
+                    );
+                    if (m) {
+                        match = m;
+                        break;
+                    }
+                }
+            }
+            
+            callback(match);
+        })
+        .catch(err => {
+            callback(null);
+        });
 }
 
 function showDrawingError() {
@@ -188,6 +298,7 @@ function runWizardCalculation() {
     if (!form) return;
     
     // 1. Read Form Inputs
+    const mddVal = parseFloat(document.getElementById('mddInputManual').value);
     const alphaHChoice = form.elements['wizAlphaH'].value;
     const hasAcid = document.getElementById('wizAcid').checked;
     const ringChoice = document.getElementById('wizRing').value;
@@ -365,11 +476,11 @@ function renderResults(container, result) {
         warningHtml = `
             <div class="warning-alert-box">
                 <div class="alert-title">
-                    <i class="fa-solid fa-triangle-exclamation"></i> 주의: 식약처 기준 자체 독성값 존재 물질
+                    <i class="fa-solid fa-triangle-exclamation"></i> 주의: 식약처 설정 자체 독성값 존재 물질
                 </div>
                 <div class="alert-body">
                     이 물질은 규제 기관(식약처/EMA/FDA)에서 발암성 연구 데이터를 기반으로 별도 지정한 <strong>자체 독성값(Compound-Specific AI)</strong>이 존재합니다.<br>
-                    따라서 CPCA 분류 등급을 적용하지 않으며, 공식 기준치인 <strong>${result.compoundSpecific.ai}</strong>를 우선 준수해야 합니다.
+                    따라서 CPCA 분류 등급을 적용하지 않으며, 공식 발표 기준치인 <strong>${result.compoundSpecific.ai}</strong>를 우선 준수해야 합니다.
                 </div>
             </div>
         `;
@@ -382,12 +493,12 @@ function renderResults(container, result) {
         const calculatedCat = result.category;
         
         let matchClass = 'match-success';
-        let matchText = '<i class="fa-solid fa-circle-check"></i> 식약처 기준치와 등급 계산 결과가 일치합니다.';
+        let matchText = '<i class="fa-solid fa-circle-check"></i> 식약처 발표 기준치와 등급 계산 결과가 일치합니다.';
         
         if (officialCat !== null && calculatedCat !== null) {
             if (parseInt(officialCat) !== parseInt(calculatedCat)) {
                 matchClass = 'match-warning';
-                matchText = '<i class="fa-solid fa-triangle-exclamation"></i> 주의: 계산된 등급과 식약처 기준 등급이 상이합니다. 식약처 기준치 적용이 필요합니다.';
+                matchText = '<i class="fa-solid fa-triangle-exclamation"></i> 주의: 계산된 등급과 식약처 발표 기준 등급이 상이합니다. 식약처 발표 기준치 적용이 필요합니다.';
             }
         } else if (officialCat === null) {
             matchClass = 'match-info';
@@ -396,7 +507,7 @@ function renderResults(container, result) {
         
         casComparisonHtml = `
             <div class="cas-comparison-box ${matchClass}">
-                <div class="comp-title"><i class="fa-solid fa-building-shield"></i> 식약처 기준 불순물 DB 조회 완료 (연번: ${result.casMatch.no})</div>
+                <div class="comp-title"><i class="fa-solid fa-building-shield"></i> 식약처 발표 기준 불순물 DB 조회 완료 (연번: ${result.casMatch.no})</div>
                 <table class="comp-table">
                     <tr>
                         <th>공식 물질명</th>
@@ -405,14 +516,14 @@ function renderResults(container, result) {
                         <td>${result.casMatch.active || '해당 없음'}</td>
                     </tr>
                     <tr>
-                        <th>식약처 기준 카테고리</th>
+                        <th>식약처 설정 카테고리</th>
                         <td>${officialCat ? 'Category ' + officialCat : '등급 분류 제외 (N/A)'}</td>
-                        <th>식약처 기준 허용량 (AI)</th>
+                        <th>식약처 발표 허용량 (AI)</th>
                         <td><strong>${officialAi} ng/day</strong></td>
                     </tr>
                     ${result.casMatch.remark ? `<tr><th>비고 (산출 근거)</th><td colspan="3">${result.casMatch.remark}</td></tr>` : ''}
                     <tr>
-                        <th>공개일자</th>
+                        <th>발표일자</th>
                         <td>${result.casMatch.date || '해당 없음'}</td>
                         <th>결과 비교</th>
                         <td colspan="3"><strong>${matchText}</strong></td>
@@ -528,7 +639,9 @@ function printResult() {
     document.getElementById('printCategory').textContent = `Category ${result.category}`;
     document.getElementById('printAi').textContent = result.ai;
     document.getElementById('printScore').textContent = result.score === null ? "등급 분류 제외 (N/A)" : `${result.score} 점`;
-    document.getElementById('printMode').textContent = (activeTab === 'auto') ? "SMILES 자동 분석 모델" : "자가진단 수동 위자드";
+    document.getElementById('printMode').textContent = (activeTab === 'auto') 
+        ? (activeSubTab === 'adi' ? "식약처 기준 설정 니트로사민류 조회" : "신규 니트로사민류 CPCA 예측") 
+        : "자가진단 수동 위자드";
     document.getElementById('printDate').textContent = new Date().toLocaleString('ko-KR', {
         year: 'numeric',
         month: 'long',
@@ -555,31 +668,35 @@ function printResult() {
     
     // 2b. Populate Print Warning Area
     const printWarningArea = document.getElementById('printWarningArea');
-    if (result.compoundSpecific) {
-        printWarningArea.style.display = 'block';
-        printWarningArea.innerHTML = `
-            <strong>[주의] 식약처 기준 자체 독성값 존재 물질 (CPCA 분류 예외)</strong><br>
-            본 물질은 규제 기관(식약처/EMA/FDA)에서 발암성 데이터를 기반으로 별도 지정한 '화합물 특이적 섭취허용량(Compound-Specific AI)'이 존재합니다.<br>
-            따라서 CPCA 분류법(Category 1~5)을 적용하지 않으며, 공식 기준치인 <strong>${result.compoundSpecific.ai}</strong>를 우선 준수해야 합니다.
-        `;
-    } else {
-        printWarningArea.style.display = 'none';
+    if (printWarningArea) {
+        if (result.compoundSpecific) {
+            printWarningArea.style.display = 'block';
+            printWarningArea.innerHTML = `
+                <strong>[주의] 식약처 설정 자체 독성값 존재 물질 (CPCA 분류 예외)</strong><br>
+                본 물질은 규제 기관(식약처/EMA/FDA)에서 발암성 데이터를 기반으로 별도 지정한 '화합물 특이적 섭취허용량(Compound-Specific AI)'이 존재합니다.<br>
+                따라서 CPCA 분류법(Category 1~5)을 적용하지 않으며, 공식 발표 기준치인 <strong>${result.compoundSpecific.ai}</strong>를 우선 준수해야 합니다.
+            `;
+        } else {
+            printWarningArea.style.display = 'none';
+        }
     }
     
     // 2c. Populate Print CAS Comparison Area
     const printCasArea = document.getElementById('printCasComparisonArea');
-    if (result.casMatch) {
-        printCasArea.style.display = 'block';
-        const officialCat = result.casMatch.category ? `Category ${result.casMatch.category}` : "해당 없음 (N/A)";
-        printCasArea.innerHTML = `
-            <strong>[조회 확인] 식약처 공식 불순물 기준 DB (연번: ${result.casMatch.no})</strong><br>
-            - 공식 물질명: ${result.casMatch.name} | 발생 성분: ${result.casMatch.active || 'N/A'}<br>
-            - 식약처 기준 카테고리: ${officialCat} | 식약처 기준 섭취허용량: <strong>${result.casMatch.ai} ng/day</strong><br>
-            ${result.casMatch.remark ? `- 비고 (산출 근거): ${result.casMatch.remark}<br>` : ''}
-            - 기준 공개일자: ${result.casMatch.date || 'N/A'}
-        `;
-    } else {
-        printCasArea.style.display = 'none';
+    if (printCasArea) {
+        if (result.casMatch) {
+            printCasArea.style.display = 'block';
+            const officialCat = result.casMatch.category ? `Category ${result.casMatch.category}` : "해당 없음 (N/A)";
+            printCasArea.innerHTML = `
+                <strong>[조회 확인] 식약처 발표 불순물 기준 DB (연번: ${result.casMatch.no})</strong><br>
+                - 공식 물질명: ${result.casMatch.name} | 발생 성분: ${result.casMatch.active || 'N/A'}<br>
+                - 식약처 설정 카테고리: ${officialCat} | 식약처 발표 섭취허용량: <strong>${result.casMatch.ai} ng/day</strong><br>
+                ${result.casMatch.remark ? `- 비고 (산출 근거): ${result.casMatch.remark}<br>` : ''}
+                - 기준 발표일자: ${result.casMatch.date || 'N/A'}
+            `;
+        } else {
+            printCasArea.style.display = 'none';
+        }
     }
     
     // 2d. Populate Print MDD and Concentration Limit Row
@@ -845,6 +962,22 @@ function runCasLookupAndAnalysis(casNo, outputArea, placeholder, canvas) {
 }
 
 /**
+ * Redraws the canvas for the current SMILES input
+ */
+function redrawCanvas() {
+    const smilesInput = document.getElementById('smilesInput');
+    const placeholder = document.getElementById('canvasPlaceholder');
+    const canvas = document.getElementById('smilesCanvas');
+    if (!smilesInput || !canvas || !placeholder) return;
+    
+    const smiles = smilesInput.value.trim();
+    if (!smiles) return;
+    
+    const result = window.calculateCPCA(smiles);
+    drawSmilesStructure(smiles, placeholder, canvas, result);
+}
+
+/**
  * Draws the molecular structure using SmilesDrawer
  */
 function drawSmilesStructure(smiles, placeholder, canvas, result) {
@@ -904,9 +1037,16 @@ function syncMdd(origin) {
     
     // Re-run calculations in real-time
     if (activeTab === 'auto') {
-        const smilesInput = document.getElementById('smilesInput');
-        if (smilesInput && smilesInput.value.trim()) {
-            runAutoCalculation();
+        if (activeSubTab === 'adi') {
+            const adiSearchInput = document.getElementById('adiSearchInput');
+            if (adiSearchInput && adiSearchInput.value.trim()) {
+                runAdiLookup();
+            }
+        } else {
+            const smilesInput = document.getElementById('smilesInput');
+            if (smilesInput && smilesInput.value.trim()) {
+                runPredictCPCA();
+            }
         }
     } else {
         runWizardCalculation();
@@ -986,8 +1126,11 @@ function runTextSearchAnalysis(query, outputArea, placeholder, canvas) {
             <div class="empty-state">
                 <i class="fa-solid fa-magnifying-glass-minus" style="font-size: 3.5rem; color: var(--color-warning); margin-bottom: 1.5rem;"></i>
                 <h3>검색 결과가 없습니다</h3>
-                <p>입력하신 <strong>"${query}"</strong>에 부합하는 발생성분 또는 불순물 명칭을 식약처 기준 DB에서 찾을 수 없습니다.</p>
-                <small style="margin-top: 1rem; color: var(--text-muted);">SMILES 또는 CAS 번호를 입력하시거나 올바른 영문/국문 의약품 성분명을 입력해 주세요.</small>
+                <p>입력하신 <strong>"${query}"</strong>에 부합하는 발생성분 또는 불순물 명칭을 식약처 설정 기준 DB에서 찾을 수 없습니다.</p>
+                <small style="margin-top: 1rem; color: var(--text-muted); display: block; margin-bottom: 1rem;">이 물질이 식약처 발표 기준에 등록되지 않은 신규 물질이라면, 구조식을 통해 CPCA 등급을 직접 예측해 보세요.</small>
+                <button class="btn btn-primary btn-sm" style="display: flex; align-items: center; gap: 0.4rem; margin: 0 auto;" onclick="switchSubTab('predict'); document.getElementById('smilesInput').value = '${isSmilesPattern(query) ? query : ''}';">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> 신규 니트로사민류 예측 탭으로 이동
+                </button>
             </div>
         `;
     } else if (matches.length === 1) {
@@ -1018,7 +1161,7 @@ function runTextSearchAnalysis(query, outputArea, placeholder, canvas) {
                 <div class="search-results-header">
                     <i class="fa-solid fa-list-ol"></i> 복수 검색 결과 발견 (총 <strong>${matches.length}</strong>건)
                 </div>
-                <p class="search-results-desc">검색어 <strong>"${query}"</strong>에 매핑되는 식약처 기준 불순물 목록입니다. 분석할 물질을 클릭하세요:</p>
+                <p class="search-results-desc">검색어 <strong>"${query}"</strong>에 매핑되는 식약처 설정 기준 불순물 목록입니다. 분석할 물질을 클릭하세요:</p>
                 <div class="table-responsive" style="margin-top: 1rem;">
                     <table class="search-results-table">
                         <thead>
@@ -1026,8 +1169,8 @@ function runTextSearchAnalysis(query, outputArea, placeholder, canvas) {
                                 <th>불순물 명칭 (영문)</th>
                                 <th>발생 원료 성분</th>
                                 <th class="center-text">CAS No.</th>
-                                <th class="center-text">식약처 기준 등급</th>
-                                <th class="right-text">식약처 기준 허용량</th>
+                                <th class="center-text">식약처 설정 등급</th>
+                                <th class="right-text">식약처 설정 허용량</th>
                                 <th class="center-text">분석</th>
                             </tr>
                         </thead>
@@ -1054,7 +1197,7 @@ function selectAndAnalyzeItemByNo(no) {
     const canvas = document.getElementById('smilesCanvas');
     
     // Update input box value
-    document.getElementById('smilesInput').value = item.cas || item.name;
+    document.getElementById('adiSearchInput').value = item.cas || item.name;
     
     selectAndAnalyzeItem(item, outputArea, placeholder, canvas);
 }
@@ -1120,14 +1263,14 @@ function selectAndAnalyzeItem(item, outputArea, placeholder, canvas) {
                 success: true,
                 category: item.category,
                 score: null,
-                ai: item.ai ? `${item.ai} ng/day` : "식약처 기준",
+                ai: item.ai ? `${item.ai} ng/day` : "식약처 설정 기준",
                 mdd: hasMdd ? mddVal : null,
                 messages: [
                     `식약처 1일 섭취허용량 기준 목록 등록 확인 (연번: ${item.no})`,
                     `발생 성분: ${item.active || '해당 없음'}`,
-                    `식약처 기준 섭취허용량: ${item.ai} ng/day (CPCA Category ${item.category || 'N/A'})`,
+                    `식약처 설정 섭취허용량: ${item.ai} ng/day (CPCA Category ${item.category || 'N/A'})`,
                     `비고 (산출 근거): ${item.remark || '없음'}`,
-                    `공개일자: ${item.date || 'N/A'}`
+                    `발표일자: ${item.date || 'N/A'}`
                 ],
                 patternsCount: 0,
                 casMatch: item,

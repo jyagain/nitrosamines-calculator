@@ -55,56 +55,79 @@
                     <div class="card input-card no-print">
                         <h2 class="card-title"><i class="fa-solid fa-vial"></i> 입력 및 구조 선택</h2>
                         
-                        <div class="form-group">
-                            <label for="sampleSelect">검증용 샘플 데이터 선택</label>
-                            <div class="select-wrapper">
-                                <select id="sampleSelect" onchange="loadSample()">
-                                    <option value="" disabled selected>-- 샘플 데이터를 선택하세요 --</option>
-                                    <!-- Dynamic options will be populated from data.js -->
-                                </select>
+                        <!-- Sub Tab Navigation -->
+                        <nav class="sub-tab-nav">
+                            <button class="sub-tab-btn active" id="subTabBtnAdi" onclick="switchSubTab('adi')">
+                                <i class="fa-solid fa-magnifying-glass"></i> 식약처 기준 설정 니트로사민류
+                            </button>
+                            <button class="sub-tab-btn" id="subTabBtnPredict" onclick="switchSubTab('predict')">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i> 신규 니트로사민류 예측
+                            </button>
+                        </nav>
+                        
+                        <!-- Sub Tab 1: Adi (식약처 발표 기준 설정 니트로사민류) -->
+                        <div class="sub-tab-content active" id="subTabContentAdi">
+                            <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1.2rem; line-height: 1.5;">
+                                식약처가 1일 섭취허용량(AI)을 설정하여 발표한 니트로사민류 정보를 조회합니다.
+                            </p>
+                            
+                            <div class="form-group">
+                                <label for="adiSearchInput">CAS 번호, 발생성분명 또는 불순물명 입력</label>
+                                <div class="smiles-input-group">
+                                    <input type="text" id="adiSearchInput" placeholder="예: 62-75-9, 보노프라잔, 또는 Carvedilol" autocomplete="off">
+                                    <button class="btn btn-primary" id="btnAdiSearch" onclick="runAdiLookup()">
+                                        <i class="fa-solid fa-magnifying-glass"></i> 조회 및 분석
+                                    </button>
+                                </div>
                             </div>
-                            <small class="form-text">대표 니트로사민 15종에 대한 검증 데이터셋을 불러옵니다.</small>
                         </div>
                         
-                        <div class="divider-text">OR</div>
-                        
-                        <div class="form-group">
-                            <label for="smilesInput">SMILES, CAS 번호, 발생성분명 또는 불순물명 입력</label>
-                            <div class="smiles-input-group">
-                                <input type="text" id="smilesInput" placeholder="예: CCN(CC)N=O, 62-75-9, 보노프라잔, 또는 Carvedilol" autocomplete="off">
-                                <button class="btn btn-primary" id="btnAnalyze" onclick="runAutoCalculation()">
-                                    <i class="fa-solid fa-calculator"></i> 분석 실행
-                                </button>
+                        <!-- Sub Tab 2: Predict (신규 니트로사민류 예측) -->
+                        <div class="sub-tab-content" id="subTabContentPredict">
+                            <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1.2rem; line-height: 1.5;">
+                                식약처에서 기준을 설정하여 발표하지 않은 신규 니트로사민에 대해, 화학 구조(SMILES) 또는 2D 구조식을 기반으로 CPCA 등급 및 기준치를 예측합니다.
+                            </p>
+                            
+
+                            <div class="form-group">
+                                <label for="smilesInput">SMILES 직접 입력</label>
+                                <div class="smiles-input-group">
+                                    <input type="text" id="smilesInput" placeholder="예: CCN(CC)N=O" autocomplete="off">
+                                    <button class="btn btn-primary" id="btnAnalyze" onclick="runPredictCPCA()">
+                                        <i class="fa-solid fa-calculator"></i> 예측 실행
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div class="chemical-draw-card">
+                                <div class="draw-header">
+                                    <span>2D 구조 시각화 및 편집</span>
+                                    <div class="draw-header-btns">
+                                        <button class="btn btn-secondary" id="btnToggleDraw" onclick="toggleDrawMode()" style="padding: 0.4rem 0.8rem; font-size: 0.82rem; border-radius: 6px;">
+                                            <span id="drawBtnText"><i class="fa-solid fa-pen"></i> 분자 구조 직접 그리기</span>
+                                        </button>
+                                        <button class="btn-icon" id="btnRedrawCanvas" onclick="redrawCanvas()" title="다시 그리기"><i class="fa-solid fa-rotate-right"></i></button>
+                                    </div>
+                                </div>
+                                <div class="canvas-container">
+                                    <canvas id="smilesCanvas" width="400" height="300"></canvas>
+                                    <div id="jsmeContainer" style="width: 400px; height: 300px; display: none; margin: 0 auto;"></div>
+                                    <div class="canvas-placeholder" id="canvasPlaceholder">
+                                        <i class="fa-solid fa-circle-nodes"></i>
+                                        <p>SMILES를 입력하면 2D 구조식이 렌더링됩니다.</p>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                         
-                        <div class="form-group" style="margin-top: 1rem;">
+                        <!-- Common MDD Configuration -->
+                        <div class="form-group" style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border);">
                             <label for="mddInputAuto">1일 최대 복용량 (Maximum Daily Dose, MDD - 선택사항)</label>
                             <div class="mdd-input-group" style="display: flex; align-items: center; gap: 0.5rem; max-width: 320px;">
                                 <input type="number" id="mddInputAuto" placeholder="예: 100" min="0.01" step="any" style="flex: 1;" oninput="syncMdd('auto')">
                                 <span style="font-weight: 600; color: var(--text-secondary); white-space: nowrap;">mg / day</span>
                             </div>
                             <small class="form-text">복용량 입력 시 불순물 허용 농도 기준(ppm) 및 30% 관리 기준선을 자동 산출합니다.</small>
-                        </div>
-
-                        <div class="chemical-draw-card">
-                            <div class="draw-header">
-                                <span>2D 구조 시각화 및 편집</span>
-                                <div class="draw-header-btns">
-                                    <button class="btn btn-secondary" id="btnToggleDraw" onclick="toggleDrawMode()" style="padding: 0.4rem 0.8rem; font-size: 0.82rem; border-radius: 6px;">
-                                        <span id="drawBtnText"><i class="fa-solid fa-pen"></i> 분자 구조 직접 그리기</span>
-                                    </button>
-                                    <button class="btn-icon" id="btnRedrawCanvas" onclick="redrawCanvas()" title="다시 그리기"><i class="fa-solid fa-rotate-right"></i></button>
-                                </div>
-                            </div>
-                            <div class="canvas-container">
-                                <canvas id="smilesCanvas" width="400" height="300"></canvas>
-                                <div id="jsmeContainer" style="width: 400px; height: 300px; display: none; margin: 0 auto;"></div>
-                                <div class="canvas-placeholder" id="canvasPlaceholder">
-                                    <i class="fa-solid fa-circle-nodes"></i>
-                                    <p>SMILES를 입력하면 2D 구조식이 렌더링됩니다.</p>
-                                </div>
-                            </div>
                         </div>
                     </div>
 
@@ -341,6 +364,9 @@
             </table>
             
             <div id="printWarningArea" style="display:none; margin-bottom: 20px; border: 1.5px solid #d97706; background-color: #fffbeb; padding: 12px; font-size: 9.5pt; color: #78350f;">
+            </div>
+            
+            <div id="printCasComparisonArea" style="display:none; margin-bottom: 20px; border: 1.5px solid #2563eb; background-color: #eff6ff; padding: 12px; font-size: 9.5pt; color: #1e3a8a;">
             </div>
 
             <div class="report-section">
